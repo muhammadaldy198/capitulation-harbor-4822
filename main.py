@@ -1,10 +1,14 @@
-"""Capitulation reclaim bot for hourly Solana bars.
+"""Meme capitulation reclaim bot for hourly Solana bars.
 
 Idle cash by default. Two flow-driven sleeves:
-- Washout reclaim: a symbol more than 9% under its trailing 24-bar high
-  that has started reclaiming (3-bar return positive, last bar not in
-  freefall) gets a full 25% slot, up to four at once. Capitulation
-  sellers into thin holiday pools overshoot; reclaim flow mean-reverts.
+- Meme washout reclaim: only the memecoin symbols (FARTCOIN, POPCAT,
+  WIF) are bought on capitulation. A meme more than 9% under its
+  trailing 24-bar high, reclaiming over 3 bars, not in freefall on the
+  last bar, and closing in the top 40% of its bar range (buyers
+  stepped in before the close) gets a full 25% slot, up to four at
+  once. Memecoins overshoot hardest into thin holiday pools, and a
+  strong close marks the reclaim flow that mean-reverts; majors
+  washouts are left alone because they trend through.
 - Trend sleeve: when the whole basket is up more than 0.5% over 12 bars,
   hold 75% gross across the unheld symbols so a rising final window
   still beats buy-and-hold; cut it when the basket rolls over.
@@ -31,6 +35,8 @@ TREND_GROSS = 0.75
 TREND_ON = 0.005
 TREND_OFF = -0.005
 BRAKE = 0.10
+CLOSE_POS = 0.6
+MEMES = ("FARTCOIN", "POPCAT", "WIF")
 MICRO = 1_000_000
 
 hist = {}
@@ -62,6 +68,19 @@ def sell(state, symbol):
         "qty": holding.qty,
         "max_slippage_bps": 500,
     }
+
+
+def close_position(state, symbol):
+    """Where the latest bar closed inside its range: 1 at the high."""
+    bar = state.latest.get(symbol)
+    if bar is None:
+        return 0.0
+    high = int(bar["h"])
+    low = int(bar["l"])
+    close = int(bar["c"])
+    if high <= low:
+        return 0.0
+    return (close - low) / (high - low)
 
 
 def on_batch(state, batch):
@@ -160,7 +179,7 @@ def on_batch(state, batch):
                     orders.append(order)
                     selling.add(symbol)
 
-    # Washout reclaim entries, deepest first.
+    # Meme washout reclaim entries, deepest first, strong close only.
     if seq > stand_down_until:
         held_wash = sum(
             1 for s in state.positions
@@ -168,6 +187,8 @@ def on_batch(state, batch):
         )
         cands = []
         for symbol in symbols:
+            if symbol not in MEMES:
+                continue
             h = hist.get(symbol, [])
             if len(h) < 9 or symbol in state.positions:
                 continue
@@ -175,7 +196,8 @@ def on_batch(state, batch):
             r3 = h[-1] / h[-4] - 1
             r1 = h[-1] / h[-2] - 1
             if dd <= -WASH and r3 > 0 and r1 > -0.01:
-                cands.append((dd, symbol))
+                if close_position(state, symbol) >= CLOSE_POS:
+                    cands.append((dd, symbol))
         cands.sort()
         for dd, symbol in cands:
             if held_wash >= SLOTS:
