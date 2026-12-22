@@ -186,7 +186,9 @@ def on_batch(state, batch):
                 cash -= size
                 held_wash += 1
 
-    # Trade-count insurance late in a quiet window.
+    # Trade-count insurance late in a quiet window: four small probes at
+    # three checkpoints guarantee the 8-trade guardrail even if no
+    # washout or trend signal ever fired in the final window.
     if seq in (48, 54, 60) and sent < 12:
         ordered = {o["symbol"] for o in orders}
         for symbol in ("SOL", "WETH", "JITOSOL", "RAY"):
